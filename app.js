@@ -159,9 +159,15 @@ function populateEquipoSelect(selectEl, equipos, selectedValue = '') {
 
 function populateDeportistaSelect(equipo, selectedNombre = '') {
   els.deportista.innerHTML = '';
-  const lista = state.deportistasPorEquipo[equipo] || (selectedNombre ? [selectedNombre] : []);
+  const baseList = Array.isArray(state.deportistasPorEquipo[equipo])
+    ? [...state.deportistasPorEquipo[equipo]]
+    : [];
 
-  if (lista.length === 0) {
+  if (selectedNombre && !baseList.includes(selectedNombre)) {
+    baseList.unshift(selectedNombre);
+  }
+
+  if (baseList.length === 0) {
     const opt = document.createElement('option');
     opt.value = '';
     opt.textContent = '—';
@@ -169,13 +175,17 @@ function populateDeportistaSelect(equipo, selectedNombre = '') {
     return;
   }
 
-  lista.forEach((nombre) => {
+  baseList.forEach((nombre) => {
     const opt = document.createElement('option');
     opt.value = nombre;
     opt.textContent = nombre;
     if (nombre === selectedNombre) opt.selected = true;
     els.deportista.appendChild(opt);
   });
+
+  if (selectedNombre) {
+    els.deportista.value = selectedNombre;
+  }
 }
 
 function updateBorgDisplay() {
@@ -245,8 +255,13 @@ function enterFormWithAthlete(athlete, nextCodigo) {
   state.athlete = athlete;
   state.nextCodigo = nextCodigo || state.nextCodigo;
 
+  if (athlete.equipo && !state.equipos.includes(athlete.equipo)) {
+    state.equipos = [...state.equipos, athlete.equipo];
+  }
+
   els.codigoRpe.value = state.nextCodigo;
   populateEquipoSelect(els.equipo, state.equipos, athlete.equipo);
+  els.equipo.value = athlete.equipo || '';
   populateDeportistaSelect(athlete.equipo, athlete.nombre);
   els.nuip.value = athlete.nuip;
   els.fechaEntrenamiento.value = getTodayIsoDate();
