@@ -1,0 +1,473 @@
+/**
+ * Percepción del Esfuerzo (RPE) — Frontend GitHub Pages
+ * Corporación Deportiva Área Chica
+ *
+ * INSTRUCCIÓN:
+ * Pega aquí la URL de tu Google Apps Script publicado como Aplicación Web (/exec):
+ */
+const DEFAULT_API_URL = '';
+
+const params = new URLSearchParams(window.location.search);
+const API_URL = (params.get('api') || DEFAULT_API_URL).trim();
+
+const FALLBACK_EQUIPOS = [
+  '2011 Desarrollo',
+  '2011 Evolución',
+  '2011 Formación',
+  '2012 Desarrollo',
+  '2012 Evolución',
+  '2013 Desarrollo',
+  '2013 Evolución',
+  '2014 Desarrollo',
+  '2014 Evolución',
+  'U15 A',
+  'U15 B',
+  'U17 A',
+  'U17 B'
+];
+
+const BORG_LABELS = {
+  1: 'Muy muy suave',
+  2: 'Muy suave',
+  3: 'Suave',
+  4: 'Algo duro',
+  5: 'Moderado',
+  6: 'Algo intenso',
+  7: 'Intenso',
+  8: 'Muy intenso',
+  9: 'Casi máximo',
+  10: 'Máximo'
+};
+
+const state = {
+  club: 'Corporación Deportiva Área Chica',
+  equipos: [],
+  deportistasPorEquipo: {},
+  nextCodigo: 'PE0001',
+  athlete: null,
+  clockTimer: null
+};
+
+// Elementos DOM
+const els = {
+  clubName: document.getElementById('clubName'),
+  configWarning: document.getElementById('configWarning'),
+
+  authCard: document.getElementById('authCard'),
+  authForm: document.getElementById('authForm'),
+  loginEquipo: document.getElementById('loginEquipo'),
+  loginNuip: document.getElementById('loginNuip'),
+  authError: document.getElementById('authError'),
+  btnIngresar: document.getElementById('btnIngresar'),
+
+  rpeCard: document.getElementById('rpeCard'),
+  rpeForm: document.getElementById('rpeForm'),
+  btnCambiarDeportista: document.getElementById('btnCambiarDeportista'),
+
+  marcaTemporal: document.getElementById('marcaTemporal'),
+  codigoRpe: document.getElementById('codigoRpe'),
+  equipo: document.getElementById('equipo'),
+  deportista: document.getElementById('deportista'),
+  nuip: document.getElementById('nuip'),
+  fechaEntrenamiento: document.getElementById('fechaEntrenamiento'),
+
+  borgRange: document.getElementById('borgRange'),
+  borgBadge: document.getElementById('borgBadge'),
+
+  seguimientoBand: document.getElementById('seguimientoBand'),
+  switchStateText: document.getElementById('switchStateText'),
+  bandFieldsSection: document.getElementById('bandFieldsSection'),
+
+  tiempoEntrenamiento: document.getElementById('tiempoEntrenamiento'),
+  distanciaRecorrida: document.getElementById('distanciaRecorrida'),
+  rcMedia: document.getElementById('rcMedia'),
+  rcMaxima: document.getElementById('rcMaxima'),
+  ritmoMedia: document.getElementById('ritmoMedia'),
+  ritmoMaximo: document.getElementById('ritmoMaximo'),
+  pasosTotales: document.getElementById('pasosTotales'),
+
+  formError: document.getElementById('formError'),
+  formSuccess: document.getElementById('formSuccess'),
+  btnEnviar: document.getElementById('btnEnviar')
+};
+
+function setButtonLoading(button, isLoading) {
+  const spinner = button.querySelector('.btn__spinner');
+  button.disabled = isLoading;
+  if (spinner) {
+    spinner.classList.toggle('hidden', !isLoading);
+  }
+}
+
+function showAlert(el, message) {
+  el.textContent = message;
+  el.classList.remove('hidden');
+}
+
+function hideAlert(el) {
+  el.textContent = '';
+  el.classList.add('hidden');
+}
+
+function formatNowTimestamp(date = new Date()) {
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const yyyy = date.getFullYear();
+  const hh = String(date.getHours()).padStart(2, '0');
+  const min = String(date.getMinutes()).padStart(2, '0');
+  const ss = String(date.getSeconds()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${hh}:${min}:${ss}`;
+}
+
+function getTodayIsoDate() {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function startTimestampClock() {
+  stopTimestampClock();
+  els.marcaTemporal.value = formatNowTimestamp();
+  state.clockTimer = setInterval(() => {
+    els.marcaTemporal.value = formatNowTimestamp();
+  }, 1000);
+}
+
+function stopTimestampClock() {
+  if (state.clockTimer) {
+    clearInterval(state.clockTimer);
+    state.clockTimer = null;
+  }
+}
+
+function populateEquipoSelect(selectEl, equipos, selectedValue = '') {
+  selectEl.innerHTML = '';
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = 'Selecciona un equipo...';
+  selectEl.appendChild(placeholder);
+
+  equipos.forEach((eq) => {
+    const opt = document.createElement('option');
+    opt.value = eq;
+    opt.textContent = eq;
+    if (eq === selectedValue) opt.selected = true;
+    selectEl.appendChild(opt);
+  });
+}
+
+function populateDeportistaSelect(equipo, selectedNombre = '') {
+  els.deportista.innerHTML = '';
+  const lista = state.deportistasPorEquipo[equipo] || (selectedNombre ? [selectedNombre] : []);
+
+  if (lista.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = '—';
+    els.deportista.appendChild(opt);
+    return;
+  }
+
+  lista.forEach((nombre) => {
+    const opt = document.createElement('option');
+    opt.value = nombre;
+    opt.textContent = nombre;
+    if (nombre === selectedNombre) opt.selected = true;
+    els.deportista.appendChild(opt);
+  });
+}
+
+function updateBorgDisplay() {
+  const val = Number(els.borgRange.value || 5);
+  const label = BORG_LABELS[val] || '';
+  els.borgBadge.textContent = `${val} · ${label}`;
+}
+
+function updateBandVisibility() {
+  const isOn = els.seguimientoBand.checked;
+  els.switchStateText.textContent = isOn ? 'SI (Encendido)' : 'NO (Apagado)';
+  els.bandFieldsSection.classList.toggle('hidden', !isOn);
+  els.bandFieldsSection.setAttribute('aria-hidden', String(!isOn));
+
+  const bandInputs = [
+    els.tiempoEntrenamiento,
+    els.distanciaRecorrida,
+    els.rcMedia,
+    els.rcMaxima,
+    els.ritmoMedia,
+    els.ritmoMaximo,
+    els.pasosTotales
+  ];
+
+  bandInputs.forEach((input) => {
+    input.required = isOn;
+    if (!isOn) {
+      input.value = '';
+    }
+  });
+}
+
+async function loadInitialData() {
+  if (!API_URL) {
+    els.configWarning.classList.remove('hidden');
+    state.equipos = FALLBACK_EQUIPOS;
+    populateEquipoSelect(els.loginEquipo, state.equipos);
+    populateEquipoSelect(els.equipo, state.equipos);
+    return;
+  }
+
+  try {
+    const res = await fetch(`${API_URL}?action=init`);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'Error cargando datos iniciales.');
+
+    state.club = data.club || state.club;
+    state.equipos = Array.isArray(data.equipos) && data.equipos.length ? data.equipos : FALLBACK_EQUIPOS;
+    state.deportistasPorEquipo = data.deportistasPorEquipo || {};
+    state.nextCodigo = data.nextCodigo || 'PE0001';
+
+    els.clubName.textContent = state.club;
+    populateEquipoSelect(els.loginEquipo, state.equipos);
+    populateEquipoSelect(els.equipo, state.equipos);
+  } catch (err) {
+    state.equipos = FALLBACK_EQUIPOS;
+    populateEquipoSelect(els.loginEquipo, state.equipos);
+    populateEquipoSelect(els.equipo, state.equipos);
+    showAlert(
+      els.authError,
+      'No se pudo conectar con Google Sheets para cargar los equipos. Verifica la conexión o la URL del script.'
+    );
+  }
+}
+
+function enterFormWithAthlete(athlete, nextCodigo) {
+  state.athlete = athlete;
+  state.nextCodigo = nextCodigo || state.nextCodigo;
+
+  els.codigoRpe.value = state.nextCodigo;
+  populateEquipoSelect(els.equipo, state.equipos, athlete.equipo);
+  populateDeportistaSelect(athlete.equipo, athlete.nombre);
+  els.nuip.value = athlete.nuip;
+  els.fechaEntrenamiento.value = getTodayIsoDate();
+
+  els.borgRange.value = '5';
+  updateBorgDisplay();
+
+  els.seguimientoBand.checked = false;
+  updateBandVisibility();
+
+  hideAlert(els.formError);
+  hideAlert(els.formSuccess);
+  startTimestampClock();
+
+  els.authCard.classList.add('hidden');
+  els.rpeCard.classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function handleAuthSubmit(e) {
+  e.preventDefault();
+  hideAlert(els.authError);
+
+  const equipo = els.loginEquipo.value.trim();
+  const nuip = els.loginNuip.value.trim();
+
+  if (!equipo) {
+    showAlert(els.authError, 'Por favor selecciona tu equipo.');
+    els.loginEquipo.focus();
+    return;
+  }
+
+  if (!/^\d{10}$/.test(nuip)) {
+    showAlert(els.authError, 'El documento (NUIP) debe tener exactamente 10 dígitos numéricos.');
+    els.loginNuip.focus();
+    return;
+  }
+
+  if (!API_URL) {
+    // Modo vista previa sin Apps Script configurado
+    enterFormWithAthlete(
+      {
+        equipo,
+        nombre: 'Deportista Demo (Vista Previa)',
+        nuip
+      },
+      'PE0001'
+    );
+    return;
+  }
+
+  setButtonLoading(els.btnIngresar, true);
+  try {
+    const url = `${API_URL}?action=login&equipo=${encodeURIComponent(equipo)}&nuip=${encodeURIComponent(nuip)}`;
+    const res = await fetch(url);
+    const data = await res.json();
+
+    if (!data.ok || !data.deportista) {
+      showAlert(els.authError, data.error || 'No se pudo validar el deportista.');
+      return;
+    }
+
+    enterFormWithAthlete(data.deportista, data.nextCodigo);
+  } catch (err) {
+    showAlert(els.authError, 'Error de red al validar el ingreso. Intenta nuevamente.');
+  } finally {
+    setButtonLoading(els.btnIngresar, false);
+  }
+}
+
+function validateBandNumbers() {
+  const fields = [
+    { el: els.tiempoEntrenamiento, label: 'Tiempo Entrenamiento (Min)', integer: false },
+    { el: els.distanciaRecorrida, label: 'Distancia Recorrida en (Km)', integer: false },
+    { el: els.rcMedia, label: 'Ritmo Cardíaco (LPM) Media', integer: true },
+    { el: els.rcMaxima, label: 'Ritmo Cardíaco (LPM) Máxima', integer: true },
+    { el: els.ritmoMedia, label: 'Ritmo Media', integer: false },
+    { el: els.ritmoMaximo, label: 'Ritmo Máximo', integer: false },
+    { el: els.pasosTotales, label: 'Pasos Totales', integer: true }
+  ];
+
+  for (const f of fields) {
+    const raw = f.el.value.trim();
+    if (raw === '') {
+      f.el.focus();
+      return `Completa el campo "${f.label}".`;
+    }
+    const num = Number(raw);
+    if (isNaN(num) || num < 0) {
+      f.el.focus();
+      return `El campo "${f.label}" debe ser un número válido mayor o igual a 0.`;
+    }
+    if (f.integer && !Number.isInteger(num)) {
+      f.el.focus();
+      return `El campo "${f.label}" debe ser un número entero sin decimales.`;
+    }
+  }
+  return null;
+}
+
+async function handleRpeSubmit(e) {
+  e.preventDefault();
+  hideAlert(els.formError);
+  hideAlert(els.formSuccess);
+
+  if (!state.athlete) {
+    showAlert(els.formError, 'Sesión no válida. Por favor vuelve a ingresar.');
+    return;
+  }
+
+  const fechaEntrenamiento = els.fechaEntrenamiento.value;
+  if (!fechaEntrenamiento) {
+    showAlert(els.formError, 'Selecciona la Fecha de Entrenamiento.');
+    els.fechaEntrenamiento.focus();
+    return;
+  }
+
+  const borg = parseInt(els.borgRange.value, 10);
+  if (isNaN(borg) || borg < 1 || borg > 10) {
+    showAlert(els.formError, 'El Esfuerzo de la Sesión (Borg) debe estar entre 1 y 10.');
+    return;
+  }
+
+  const seguimientoBand = els.seguimientoBand.checked;
+  if (seguimientoBand) {
+    const bandErr = validateBandNumbers();
+    if (bandErr) {
+      showAlert(els.formError, bandErr);
+      return;
+    }
+  }
+
+  const payload = {
+    action: 'submit',
+    equipo: state.athlete.equipo,
+    nuip: state.athlete.nuip,
+    deportista: state.athlete.nombre,
+    fechaEntrenamiento,
+    borg,
+    seguimientoBand,
+    tiempoEntrenamiento: seguimientoBand ? Number(els.tiempoEntrenamiento.value) : null,
+    distanciaRecorrida: seguimientoBand ? Number(els.distanciaRecorrida.value) : null,
+    rcMedia: seguimientoBand ? parseInt(els.rcMedia.value, 10) : null,
+    rcMaxima: seguimientoBand ? parseInt(els.rcMaxima.value, 10) : null,
+    ritmoMedia: seguimientoBand ? Number(els.ritmoMedia.value) : null,
+    ritmoMaximo: seguimientoBand ? Number(els.ritmoMaximo.value) : null,
+    pasosTotales: seguimientoBand ? parseInt(els.pasosTotales.value, 10) : null
+  };
+
+  if (!API_URL) {
+    showAlert(
+      els.formSuccess,
+      `Vista previa: registro ${els.codigoRpe.value} validado correctamente para ${state.athlete.nombre}. Configura API_URL en app.js para guardarlo en RPEAC.`
+    );
+    return;
+  }
+
+  setButtonLoading(els.btnEnviar, true);
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8'
+      },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+
+    if (!data.ok) {
+      showAlert(els.formError, data.error || 'No se pudo guardar el registro.');
+      return;
+    }
+
+    showAlert(
+      els.formSuccess,
+      `Registro guardado exitosamente con el código ${data.codigoRpe} para ${state.athlete.nombre}.`
+    );
+
+    // Actualizar siguiente código consecutivo en pantalla
+    const match = String(data.codigoRpe || '').match(/^PE(\d+)$/);
+    if (match) {
+      const next = parseInt(match[1], 10) + 1;
+      state.nextCodigo = 'PE' + String(next).padStart(4, '0');
+      els.codigoRpe.value = state.nextCodigo;
+    }
+
+    // Limpiar métricas Band para evitar envíos duplicados accidentales
+    els.seguimientoBand.checked = false;
+    updateBandVisibility();
+  } catch (err) {
+    showAlert(els.formError, 'Error de conexión al enviar el formulario. Intenta de nuevo.');
+  } finally {
+    setButtonLoading(els.btnEnviar, false);
+  }
+}
+
+function handleSwitchAthlete() {
+  stopTimestampClock();
+  state.athlete = null;
+  els.loginNuip.value = '';
+  hideAlert(els.authError);
+  hideAlert(els.formError);
+  hideAlert(els.formSuccess);
+  els.rpeCard.classList.add('hidden');
+  els.authCard.classList.remove('hidden');
+  els.loginNuip.focus();
+}
+
+// Solo permitir dígitos en NUIP
+els.loginNuip.addEventListener('input', () => {
+  els.loginNuip.value = els.loginNuip.value.replace(/\D/g, '').slice(0, 10);
+});
+
+els.borgRange.addEventListener('input', updateBorgDisplay);
+els.seguimientoBand.addEventListener('change', updateBandVisibility);
+els.authForm.addEventListener('submit', handleAuthSubmit);
+els.rpeForm.addEventListener('submit', handleRpeSubmit);
+els.btnCambiarDeportista.addEventListener('click', handleSwitchAthlete);
+
+// Inicialización
+updateBorgDisplay();
+updateBandVisibility();
+loadInitialData();

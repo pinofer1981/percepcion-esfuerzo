@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B2249" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Percepción del Esfuerzo | Corporación Deportiva Área Chica</title>
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="page-shell">
+    <!-- Encabezado Institucional -->
+    <header class="club-header">
+      <div class="club-header__inner">
+        <div class="club-brand">
+          <div class="club-logo-wrap">
+            <img
+              src="assets/logo.png"
+              alt="Logo Corporación Deportiva Área Chica"
+              class="club-logo"
+            />
+          </div>
+          <div class="club-titles">
+            <p id="clubName" class="club-name">Corporación Deportiva Área Chica</p>
+            <h1 class="form-title">Percepción del Esfuerzo</h1>
+          </div>
+        </div>
+        <div class="header-badge" aria-label="Sistema RPE">
+          <span class="header-badge__dot"></span>
+          <span>Registro RPE</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-container">
+      <!-- Aviso si aún falta configurar la URL de Apps Script -->
+      <div id="configWarning" class="alert alert--warning hidden" role="status">
+        <strong>Modo de vista previa:</strong> Para guardar datos en Google Sheets, configura
+        <code>API_URL</code> en <code>app.js</code> con la URL de tu Google Apps Script publicado.
+      </div>
+
+      <!-- PASO 1: Autenticación / Ingreso -->
+      <section id="authCard" class="card auth-card" aria-labelledby="authTitle">
+        <div class="card__header">
+          <div>
+            <span class="step-pill">Paso 1 · Seguridad</span>
+            <h2 id="authTitle" class="card__title">Ingreso de Deportista</h2>
+            <p class="card__subtitle">
+              Selecciona tu equipo e ingresa tu documento (NUIP) de 10 dígitos para cargar tu ficha.
+            </p>
+          </div>
+        </div>
+
+        <form id="authForm" class="auth-form" novalidate>
+          <div class="auth-grid">
+            <div class="field">
+              <label for="loginEquipo" class="field__label">
+                Equipo <span class="req">*</span>
+              </label>
+              <select id="loginEquipo" name="loginEquipo" class="field__control" required>
+                <option value="">Cargando equipos...</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="loginNuip" class="field__label">
+                Documento (NUIP) <span class="req">*</span>
+              </label>
+              <input
+                type="text"
+                id="loginNuip"
+                name="loginNuip"
+                class="field__control"
+                inputmode="numeric"
+                autocomplete="off"
+                maxlength="10"
+                placeholder="10 dígitos numéricos"
+                required
+              />
+              <span class="field__hint">Ejemplo: 1068669325</span>
+            </div>
+          </div>
+
+          <div id="authError" class="alert alert--error hidden" role="alert"></div>
+
+          <div class="auth-actions">
+            <button type="submit" id="btnIngresar" class="btn btn--primary">
+              <span class="btn__text">Ingresar</span>
+              <span class="btn__spinner hidden" aria-hidden="true"></span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- PASO 2: Formulario Percepción del Esfuerzo -->
+      <section id="rpeCard" class="card rpe-card hidden" aria-labelledby="rpeTitle">
+        <div class="card__header card__header--between">
+          <div>
+            <span class="step-pill">Paso 2 · Formulario</span>
+            <h2 id="rpeTitle" class="card__title">Percepción del Esfuerzo</h2>
+            <p class="card__subtitle">
+              Verifica tus datos automáticos y registra tu esfuerzo de la sesión.
+            </p>
+          </div>
+          <button type="button" id="btnCambiarDeportista" class="btn btn--ghost">
+            Cambiar deportista
+          </button>
+        </div>
+
+        <form id="rpeForm" novalidate>
+          <!-- Sección A: Datos Automáticos e Identificación -->
+          <div class="section-label">Identificación y Registro</div>
+          <div class="rpe-grid">
+            <!-- 1. Marca temporal -->
+            <div class="field">
+              <label for="marcaTemporal" class="field__label">Marca temporal</label>
+              <input
+                type="text"
+                id="marcaTemporal"
+                name="marcaTemporal"
+                class="field__control field__control--readonly"
+                readonly
+                tabindex="-1"
+              />
+              <span class="field__hint">Automático · Fecha y hora actual</span>
+            </div>
+
+            <!-- 2. Codigo RPE -->
+            <div class="field">
+              <label for="codigoRpe" class="field__label">Código RPE</label>
+              <input
+                type="text"
+                id="codigoRpe"
+                name="codigoRpe"
+                class="field__control field__control--readonly field__control--code"
+                readonly
+                tabindex="-1"
+              />
+              <span class="field__hint">Automático · 6 caracteres (PE0001)</span>
+            </div>
+
+            <!-- 3. Equipo (no editable) -->
+            <div class="field">
+              <label for="equipo" class="field__label">Equipo</label>
+              <select
+                id="equipo"
+                name="equipo"
+                class="field__control field__control--readonly"
+                disabled
+              >
+                <option value="">—</option>
+              </select>
+            </div>
+
+            <!-- 4. Deportistas (dependiente de Equipo, no editable) -->
+            <div class="field">
+              <label for="deportista" class="field__label">Deportistas</label>
+              <select
+                id="deportista"
+                name="deportista"
+                class="field__control field__control--readonly"
+                disabled
+              >
+                <option value="">—</option>
+              </select>
+            </div>
+
+            <!-- 5. NUIP (no editable) -->
+            <div class="field">
+              <label for="nuip" class="field__label">NUIP</label>
+              <input
+                type="text"
+                id="nuip"
+                name="nuip"
+                class="field__control field__control--readonly"
+                readonly
+                tabindex="-1"
+              />
+              <span class="field__hint">Automático · Fórmula tabla RPE</span>
+            </div>
+
+            <!-- 6. Fecha Entrenamiento (predeterminado hoy) -->
+            <div class="field">
+              <label for="fechaEntrenamiento" class="field__label">
+                Fecha Entrenamiento <span class="req">*</span>
+              </label>
+              <input
+                type="date"
+                id="fechaEntrenamiento"
+                name="fechaEntrenamiento"
+                class="field__control"
+                required
+              />
+            </div>
+
+            <!-- 7. Esfuerzo de la Sesión (Escala de Borg 1-10, slider pequeño) -->
+            <div class="field field--borg">
+              <div class="borg-header">
+                <label for="borgRange" class="field__label">
+                  Esfuerzo de la Sesión (Escala de Borg) <span class="req">*</span>
+                </label>
+                <span id="borgBadge" class="borg-badge">5 · Moderado</span>
+              </div>
+              <div class="borg-slider-box">
+                <input
+                  type="range"
+                  id="borgRange"
+                  name="borgRange"
+                  class="borg-slider"
+                  min="1"
+                  max="10"
+                  step="1"
+                  value="5"
+                />
+                <div class="borg-scale" aria-hidden="true">
+                  <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span>
+                  <span>6</span><span>7</span><span>8</span><span>9</span><span>10</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 8. Seguimiento Band (Switch SI / NO) -->
+            <div class="field field--switch">
+              <span class="field__label">Seguimiento Band</span>
+              <div class="switch-card">
+                <label class="switch" for="seguimientoBand">
+                  <input type="checkbox" id="seguimientoBand" name="seguimientoBand" />
+                  <span class="switch__track">
+                    <span class="switch__thumb"></span>
+                  </span>
+                  <span id="switchStateText" class="switch__text">NO (Apagado)</span>
+                </label>
+                <span class="field__hint">Activa si usaste banda deportiva</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sección B: Campos Condicionales (Solo si Seguimiento Band = SI) -->
+          <div id="bandFieldsSection" class="band-section hidden" aria-hidden="true">
+            <div class="section-label section-label--band">
+              Métricas de Seguimiento Band
+            </div>
+
+            <div class="rpe-grid">
+              <!-- Tiempo Entrenamiento (Min) -->
+              <div class="field">
+                <label for="tiempoEntrenamiento" class="field__label">
+                  Tiempo Entrenamiento (Min) <span class="req">*</span>
+                </label>
+                <input
+                  type="number"
+                  id="tiempoEntrenamiento"
+                  name="tiempoEntrenamiento"
+                  class="field__control"
+                  inputmode="decimal"
+                  step="0.01"
+                  min="0"
+                  placeholder="Ej. 90.50"
+                />
+              </div>
+
+              <!-- Distancia Recorrida en (Km) -->
+              <div class="field">
+                <label for="distanciaRecorrida" class="field__label">
+                  Distancia Recorrida en (Km) <span class="req">*</span>
+                </label>
+                <input
+                  type="number"
+                  id="distanciaRecorrida"
+                  name="distanciaRecorrida"
+                  class="field__control"
+                  inputmode="decimal"
+                  step="0.01"
+                  min="0"
+                  placeholder="Ej. 6.45"
+                />
+              </div>
+
+              <!-- Ritmo Cardiaco (LPM) Media -->
+              <div class="field">
+                <label for="rcMedia" class="field__label">
+                  Ritmo Cardíaco (LPM) Media <span class="req">*</span>
+                </label>
+                <input
+                  type="number"
+                  id="rcMedia"
+                  name="rcMedia"
+                  class="field__control"
+                  inputmode="numeric"
+                  step="1"
+                  min="0"
+                  placeholder="Ej. 152"
+                />
+              </div>
+
+              <!-- Ritmo Cardiaco (LPM) Maxima -->
+              <div class="field">
+                <label for="rcMaxima" class="field__label">
+                  Ritmo Cardíaco (LPM) Máxima <span class="req">*</span>
+                </label>
+                <input
+                  type="number"
+                  id="rcMaxima"
+                  name="rcMaxima"
+                  class="field__control"
+                  inputmode="numeric"
+                  step="1"
+                  min="0"
+                  placeholder="Ej. 184"
+                />
+              </div>
+
+              <!-- Ritmo Media -->
+              <div class="field">
+                <label for="ritmoMedia" class="field__label">
+                  Ritmo Media <span class="req">*</span>
+                </label>
+                <input
+                  type="number"
+                  id="ritmoMedia"
+                  name="ritmoMedia"
+                  class="field__control"
+                  inputmode="decimal"
+                  step="0.01"
+                  min="0"
+                  placeholder="Ej. 4.85"
+                />
+              </div>
+
+              <!-- Ritmo Maximo -->
+              <div class="field">
+                <label for="ritmoMaximo" class="field__label">
+                  Ritmo Máximo <span class="req">*</span>
+                </label>
+                <input
+                  type="number"
+                  id="ritmoMaximo"
+                  name="ritmoMaximo"
+                  class="field__control"
+                  inputmode="decimal"
+                  step="0.01"
+                  min="0"
+                  placeholder="Ej. 3.20"
+                />
+              </div>
+
+              <!-- Pasos Totales -->
+              <div class="field">
+                <label for="pasosTotales" class="field__label">
+                  Pasos Totales <span class="req">*</span>
+                </label>
+                <input
+                  type="number"
+                  id="pasosTotales"
+                  name="pasosTotales"
+                  class="field__control"
+                  inputmode="numeric"
+                  step="1"
+                  min="0"
+                  placeholder="Ej. 7450"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div id="formError" class="alert alert--error hidden" role="alert"></div>
+          <div id="formSuccess" class="alert alert--success hidden" role="status"></div>
+
+          <div class="form-actions">
+            <button type="submit" id="btnEnviar" class="btn btn--primary btn--lg">
+              <span class="btn__text">Enviar</span>
+              <span class="btn__spinner hidden" aria-hidden="true"></span>
+            </button>
+          </div>
+        </form>
+      </section>
+    </main>
+
+    <footer class="club-footer">
+      <p>Corporación Deportiva Área Chica · Preparación Física &amp; Control de Carga</p>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

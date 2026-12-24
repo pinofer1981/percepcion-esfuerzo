@@ -1,0 +1,317 @@
+/**
+ * Google Apps Script Web App Backend — Percepción del Esfuerzo (RPE)
+ * Corporación Deportiva Área Chica
+ *
+ * Despliegue recomendado (sin mensajes de advertencia en el formulario):
+ *   1. En Google Sheets: Extensiones -> Apps Script.
+ *   2. Pegar este código en Code.gs.
+ *   3. Implementar -> Nueva implementación -> Tipo: Aplicación web.
+ *   4. Ejecutar como: Yo (propietario de la hoja).
+ *   5. Quién tiene acceso: Cualquier persona.
+ *   6. Copiar la URL de la aplicación web (/exec) y pegarla en app.js (API_URL).
+ */
+
+const SPREADSHEET_ID = '1_5WjQ-nEzfqh-1G4qVQgCWzts2nSCZ_BNopv65_KvJ8';
+const SHEET_DEPORTISTAS = 'Deportistas';
+const SHEET_RPEAC = 'RPEAC';
+const SHEET_CONFIG = 'Configuracion';
+
+function jsonResponse(payload) {
+  return ContentService
+    .createTextOutput(JSON.stringify(payload))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet(e) {
+  try {
+    const action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : 'init';
+
+    if (action === 'init') {
+      return jsonResponse(getInitData());
+    }
+
+    if (action === 'login') {
+      const equipo = (e.parameter.equipo || '').trim();
+      const nuip = (e.parameter.nuip || '').trim();
+      return jsonResponse(authenticateAthlete(equipo, nuip));
+    }
+
+    return jsonResponse({ ok: false, error: 'Acción GET no válida.' });
+  } catch (err) {
+    return jsonResponse({ ok: false, error: err.message || String(err) });
+  }
+}
+
+function doPost(e) {
+  try {
+    const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    const body = JSON.parse(raw);
+    const action = body.action || 'submit';
+
+    if (action === 'login') {
+      return jsonResponse(authenticateAthlete(String(body.equipo || '').trim(), String(body.nuip || '').trim()));
+    }
+
+    if (action === 'submit') {
+      return jsonResponse(submitRpeRecord(body));
+    }
+
+    return jsonResponse({ ok: false, error: 'Acción POST no válida.' });
+  } catch (err) {
+    return jsonResponse({ ok: false, error: err.message || String(err) });
+  }
+}
+
+function getSpreadsheet() {
+  return SpreadsheetApp.openById(SPREADSHEET_ID);
+}
+
+function getClubName(ss) {
+  const sheet = ss.getSheetByName(SHEET_CONFIG);
+  if (!sheet) return 'Corporación Deportiva Área Chica';
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  const clubColIdx = headers.findIndex(h => String(h).trim().toLowerCase() === 'club');
+  if (clubColIdx === -1) return 'Corporación Deportiva Área Chica';
+  const clubVal = sheet.getRange(2, clubColIdx + 1).getValue();
+  return String(clubVal || 'Corporación Deportiva Área Chica').trim();
+}
+
+function getDeportistasData(ss) {
+  const sheet = ss.getSheetByName(SHEET_DEPORTISTAS);
+  if (!sheet) throw new Error('No se encontró la hoja Deportistas.');
+
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow < 2) return [];
+
+  const values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+  const headers = values[0].map(h => String(h).trim());
+
+  const idxNuip = headers.indexOf('NUIP');
+  const idxEstado = headers.indexOf('Estado');
+  const idxNombre = headers.indexOf('Deportistas');
+  const idxEquipo = headers.indexOf('Equipo');
+
+  if (idxNuip === -1 || idxNombre === -1 || idxEquipo === -1) {
+    throw new Error('Columnas requeridas (NUIP, Deportistas, Equipo) no encontradas en Deportistas.');
+  }
+
+  const list = [];
+  for (let i = 1; i < values.length; i++) {
+    const row = values[i];
+    const nuip = String(row[idxNuip] || '').trim();
+    const nombre = String(row[idxNombre] || '').trim();
+    const equipo = String(row[idxEquipo] || '').trim();
+    const estado = idxEstado !== -1 ? String(row[idxEstado] || '').trim() : 'Activo';
+
+    if (!nuip || !nombre || !equipo) continue;
+    if (estado && estado.toLowerCase() !== 'activo') continue;
+
+    list.push({ nuip, nombre, equipo, estado });
+  }
+  return list;
+}
+
+function getNextRpeCode(sheet) {
+  const lastRow = sheet.getLastRow();
+  let maxNum = 0;
+
+  if (lastRow >= 2) {
+    const codes = sheet.getRange(2, 2, lastRow - 1, 1).getValues();
+    for (let i = 0; i < codes.length; i++) {
+      const val = String(codes[i][0] || '').trim().toUpperCase();
+      const match = val.match(/^PE(\d{4,})$/);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (!isNaN(num) && num > maxNum) {
+          maxNum = num;
+        }
+      }
+    }
+  }
+
+  const nextNum = maxNum + 1;
+  return 'PE' + String(nextNum).padStart(4, '0');
+}
+
+function getInitData() {
+  const ss = getSpreadsheet();
+  const club = getClubName(ss);
+  const deportistas = getDeportistasData(ss);
+
+  const equiposSet = new Set();
+  const deportistasPorEquipo = {};
+
+  deportistas.forEach(d => {
+    equiposSet.add(d.equipo);
+    if (!deportistasPorEquipo[d.equipo]) {
+      deportistasPorEquipo[d.equipo] = [];
+    }
+    deportistasPorEquipo[d.equipo].push(d.nombre);
+  });
+
+  const equipos = Array.from(equiposSet).sort((a, b) => a.localeCompare(b, 'es'));
+  Object.keys(deportistasPorEquipo).forEach(eq => {
+    deportistasPorEquipo[eq].sort((a, b) => a.localeCompare(b, 'es'));
+  });
+
+  const rpeSheet = ss.getSheetByName(SHEET_RPEAC);
+  const nextCodigo = rpeSheet ? getNextRpeCode(rpeSheet) : 'PE0001';
+
+  return {
+    ok: true,
+    club: club,
+    equipos: equipos,
+    deportistasPorEquipo: deportistasPorEquipo,
+    nextCodigo: nextCodigo
+  };
+}
+
+function authenticateAthlete(equipo, nuip) {
+  if (!equipo) {
+    return { ok: false, error: 'Selecciona un equipo.' };
+  }
+  if (!/^\d{10}$/.test(nuip)) {
+    return { ok: false, error: 'El documento NUIP debe tener exactamente 10 dígitos numéricos.' };
+  }
+
+  const ss = getSpreadsheet();
+  const deportistas = getDeportistasData(ss);
+  const found = deportistas.find(d => d.nuip === nuip && d.equipo === equipo);
+
+  if (!found) {
+    const otherTeam = deportistas.find(d => d.nuip === nuip);
+    if (otherTeam) {
+      return {
+        ok: false,
+        error: 'El NUIP ingresado pertenece a otro equipo. Verifica el equipo seleccionado.'
+      };
+    }
+    return {
+      ok: false,
+      error: 'No se encontró un deportista activo con ese NUIP en el equipo seleccionado.'
+    };
+  }
+
+  const rpeSheet = ss.getSheetByName(SHEET_RPEAC);
+  const nextCodigo = rpeSheet ? getNextRpeCode(rpeSheet) : 'PE0001';
+
+  return {
+    ok: true,
+    deportista: found,
+    nextCodigo: nextCodigo
+  };
+}
+
+function parseLocalDate(yyyyMmDd) {
+  if (!yyyyMmDd || !/^\d{4}-\d{2}-\d{2}$/.test(yyyyMmDd)) {
+    return new Date();
+  }
+  const parts = yyyyMmDd.split('-').map(Number);
+  return new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0);
+}
+
+function submitRpeRecord(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+
+  try {
+    const equipo = String(payload.equipo || '').trim();
+    const nuip = String(payload.nuip || '').trim();
+
+    if (!equipo || !/^\d{10}$/.test(nuip)) {
+      return { ok: false, error: 'Datos de autenticación inválidos.' };
+    }
+
+    const ss = getSpreadsheet();
+    const deportistas = getDeportistasData(ss);
+    const athlete = deportistas.find(d => d.nuip === nuip && d.equipo === equipo);
+
+    if (!athlete) {
+      return { ok: false, error: 'Deportista no verificado en la tabla Deportistas.' };
+    }
+
+    const rpeSheet = ss.getSheetByName(SHEET_RPEAC);
+    if (!rpeSheet) {
+      return { ok: false, error: 'No se encontró la hoja RPEAC.' };
+    }
+
+    const borg = parseInt(payload.borg, 10);
+    if (isNaN(borg) || borg < 1 || borg > 10) {
+      return { ok: false, error: 'El esfuerzo de la sesión (Borg) debe estar entre 1 y 10.' };
+    }
+
+    const seguimientoBand = payload.seguimientoBand ? 'Si' : 'No';
+    const now = new Date();
+    const fechaEntrenamiento = parseLocalDate(String(payload.fechaEntrenamiento || ''));
+
+    // Encontrar la primera fila realmente vacía en la columna A (para no escribir debajo de filas vacías con formato)
+    const colA = rpeSheet.getRange(1, 1, rpeSheet.getMaxRows(), 1).getValues();
+    let targetRow = 2;
+    for (let i = colA.length - 1; i >= 1; i--) {
+      if (colA[i][0] !== '' && colA[i][0] !== null) {
+        targetRow = i + 2;
+        break;
+      }
+    }
+
+    const codigoRpe = getNextRpeCode(rpeSheet);
+    const nuipFormula = `=IF(D${targetRow}="";"";XLOOKUP(D${targetRow};Deportistas[Deportistas];Deportistas[NUIP];0))`;
+
+    let tiempo = '';
+    let distancia = '';
+    let rcMedia = '';
+    let rcMax = '';
+    let ritmoMedia = '';
+    let ritmoMax = '';
+    let pasos = '';
+
+    if (seguimientoBand === 'Si') {
+      tiempo = Number(payload.tiempoEntrenamiento);
+      distancia = Number(payload.distanciaRecorrida);
+      rcMedia = Math.round(Number(payload.rcMedia));
+      rcMax = Math.round(Number(payload.rcMaxima));
+      ritmoMedia = Number(payload.ritmoMedia);
+      ritmoMax = Number(payload.ritmoMaximo);
+      pasos = Math.round(Number(payload.pasosTotales));
+
+      if (
+        isNaN(tiempo) || isNaN(distancia) ||
+        isNaN(rcMedia) || isNaN(rcMax) ||
+        isNaN(ritmoMedia) || isNaN(ritmoMax) ||
+        isNaN(pasos)
+      ) {
+        return { ok: false, error: 'Completa todos los campos numéricos del Seguimiento Band.' };
+      }
+    }
+
+    const rowValues = [[
+      now,                  // A: Marca temporal
+      codigoRpe,            // B: Codigo RPE (PE0001...)
+      athlete.equipo,       // C: Equipo
+      athlete.nombre,       // D: Deportistas
+      nuipFormula,          // E: NUIP (fórmula tabla RPE)
+      fechaEntrenamiento,   // F: Fecha Entrenamiento
+      borg,                 // G: Esfuerzo de la Sesión (Escala de Borg)
+      seguimientoBand,      // H: Seguimiento Band (Si / No)
+      tiempo,               // I: Tiempo Entrenamiento (Min)
+      distancia,            // J: Distancia Recorrida en (Km)
+      rcMedia,              // K: Ritmo Cardiaco (LPM) Media
+      rcMax,                // L: Ritmo Cardiaco (LPM) Maxima
+      ritmoMedia,           // M: Ritmo Media
+      ritmoMax,             // N: Ritmo Maximo
+      pasos                 // O: Pasos Totales
+    ]];
+
+    rpeSheet.getRange(targetRow, 1, 1, 15).setValues(rowValues);
+
+    return {
+      ok: true,
+      codigoRpe: codigoRpe,
+      row: targetRow,
+      message: 'Registro guardado correctamente.'
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
