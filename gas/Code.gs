@@ -36,6 +36,13 @@ function doGet(e) {
       return jsonResponse(authenticateAthlete(equipo, nuip));
     }
 
+    if (action === 'history') {
+      const nuip = (e.parameter.nuip || '').trim();
+      const from = (e.parameter.from || '').trim();
+      const to = (e.parameter.to || '').trim();
+      return jsonResponse(getAthleteHistory(nuip, from, to));
+    }
+
     return jsonResponse({ ok: false, error: 'Acción GET no válida.' });
   } catch (err) {
     return jsonResponse({ ok: false, error: err.message || String(err) });
@@ -314,4 +321,100 @@ function submitRpeRecord(payload) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function formatIsoDateLocal(val) {
+  if (!val) return '';
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, '0');
+    const d = String(val.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const str = String(val).trim();
+  const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) return isoMatch[0];
+  const dmyMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (dmyMatch) {
+    return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
+  }
+  return '';
+}
+
+function toNullableNumber(val) {
+  if (val === '' || val === null || val === undefined) return null;
+  if (typeof val === 'number') return isNaN(val) ? null : val;
+  const cleaned = String(val).replace(/[^\d.,-]/g, '').replace(',', '.');
+  if (!cleaned) return null;
+  const num = Number(cleaned);
+  return isNaN(num) ? null : num;
+}
+
+function getAthleteHistory(nuip, fromDate, toDate) {
+  if (!/^\d{10}$/.test(nuip)) {
+    return { ok: false, error: 'NUIP inválido para consultar historial.' };
+  }
+
+  const ss = getSpreadsheet();
+  const deportistas = getDeportistasData(ss);
+  const athlete = deportistas.find(d => d.nuip === nuip);
+  const athleteName = athlete ? athlete.nombre.toLowerCase() : '';
+
+  const rpeSheet = ss.getSheetByName(SHEET_RPEAC);
+  if (!rpeSheet) {
+    return { ok: false, error: 'No se encontró la hoja RPEAC.' };
+  }
+
+  const lastRow = rpeSheet.getLastRow();
+  if (lastRow < 2) {
+    return { ok: true, records: [] };
+  }
+
+  const values = rpeSheet.getRange(2, 1, lastRow - 1, 15).getValues();
+  const records = [];
+
+  for (let i = 0; i < values.length; i++) {
+    const row = values[i];
+    const rowName = String(row[3] || '').trim().toLowerCase();
+    const rowNuip = String(row[4] || '').trim();
+
+    const matchesAthlete =
+      rowNuip === nuip || (athleteName && rowName === athleteName);
+    if (!matchesAthlete) continue;
+
+    const fechaIso = formatIsoDateLocal(row[5]) || formatIsoDateLocal(row[0]);
+    if (!fechaIso) continue;
+
+    if (fromDate && fechaIso < fromDate) continue;
+    if (toDate && fechaIso > toDate) continue;
+
+    const borg = toNullableNumber(row[6]);
+    if (borg === null) continue;
+
+    const bandRaw = String(row[7] || '').trim().toLowerCase();
+    const seguimientoBand = bandRaw === 'si' || bandRaw === 'sí' || bandRaw === 'true';
+
+    records.push({
+      fecha: fechaIso,
+      codigoRpe: String(row[1] || '').trim(),
+      equipo: String(row[2] || '').trim(),
+      borg: borg,
+      seguimientoBand: seguimientoBand ? 'Si' : 'No',
+      tiempo: toNullableNumber(row[8]),
+      distancia: toNullableNumber(row[9]),
+      rcMedia: toNullableNumber(row[10]),
+      rcMax: toNullableNumber(row[11]),
+      ritmoMedia: toNullableNumber(row[12]),
+      ritmoMax: toNullableNumber(row[13]),
+      pasos: toNullableNumber(row[14])
+    });
+  }
+
+  records.sort((a, b) => a.fecha.localeCompare(b.fecha));
+
+  return {
+    ok: true,
+    deportista: athlete || { nuip, nombre: '' },
+    records: records
+  };
 }

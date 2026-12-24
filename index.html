@@ -115,9 +115,14 @@
               Verifica tus datos automáticos y registra tu esfuerzo de la sesión.
             </p>
           </div>
-          <button type="button" id="btnCambiarDeportista" class="btn btn--ghost">
-            Cambiar deportista
-          </button>
+          <div class="card__header-actions">
+            <button type="button" id="btnHistorial" class="btn btn--secondary">
+              📊 Historial
+            </button>
+            <button type="button" id="btnCambiarDeportista" class="btn btn--ghost">
+              Cambiar deportista
+            </button>
+          </div>
         </div>
 
         <form id="rpeForm" novalidate>
@@ -385,6 +390,104 @@
           </div>
         </form>
       </section>
+
+      <!-- PASO 3: Historial Estadístico del Deportista -->
+      <section id="historyCard" class="card history-card hidden" aria-labelledby="historyTitle">
+        <div class="card__header card__header--between">
+          <div>
+            <span class="step-pill">Estadísticas · Jugador</span>
+            <h2 id="historyTitle" class="card__title">Historial de Percepción del Esfuerzo</h2>
+            <p id="historyAthleteLabel" class="card__subtitle">—</p>
+          </div>
+          <button type="button" id="btnVolverFormulario" class="btn btn--ghost">
+            ← Volver al formulario
+          </button>
+        </div>
+
+        <form id="historyFilterForm" class="history-filters" novalidate>
+          <div class="field">
+            <label for="histFrom" class="field__label">Fecha desde</label>
+            <input type="date" id="histFrom" name="histFrom" class="field__control" required />
+          </div>
+          <div class="field">
+            <label for="histTo" class="field__label">Fecha hasta</label>
+            <input type="date" id="histTo" name="histTo" class="field__control" required />
+          </div>
+          <div class="history-filter-actions">
+            <button type="submit" id="btnConsultarHistorial" class="btn btn--primary">
+              <span class="btn__text">Consultar</span>
+              <span class="btn__spinner hidden" aria-hidden="true"></span>
+            </button>
+          </div>
+        </form>
+
+        <div class="history-presets" aria-label="Rangos rápidos">
+          <button type="button" class="preset-chip" data-days="7">Últimos 7 días</button>
+          <button type="button" class="preset-chip" data-days="30">Últimos 30 días</button>
+          <button type="button" class="preset-chip" data-days="90">Últimos 3 meses</button>
+          <button type="button" class="preset-chip" data-days="all">Todo el historial</button>
+        </div>
+
+        <div id="historyError" class="alert alert--error hidden" role="alert"></div>
+        <div id="historyEmpty" class="alert alert--warning hidden" role="status">
+          No se encontraron registros para este jugador en el rango de fechas seleccionado.
+        </div>
+
+        <div id="historyContent" class="hidden">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <span class="kpi-card__label">Sesiones</span>
+              <strong id="kpiSesiones" class="kpi-card__value">0</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-card__label">Borg Promedio</span>
+              <strong id="kpiBorgAvg" class="kpi-card__value">—</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-card__label">Tiempo Total (Min)</span>
+              <strong id="kpiTiempoTotal" class="kpi-card__value">—</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-card__label">Distancia Total (Km)</span>
+              <strong id="kpiDistanciaTotal" class="kpi-card__value">—</strong>
+            </div>
+          </div>
+
+          <div class="charts-grid">
+            <div class="chart-box">
+              <h3 class="chart-box__title">Evolución del Esfuerzo (Escala de Borg 1–10)</h3>
+              <div class="chart-canvas-wrap">
+                <canvas id="borgChart"></canvas>
+              </div>
+            </div>
+            <div id="bandChartBox" class="chart-box hidden">
+              <h3 class="chart-box__title">Métricas Físicas (Tiempo, Distancia y FC Media)</h3>
+              <div class="chart-canvas-wrap">
+                <canvas id="bandChart"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="history-table-wrap">
+            <table class="history-table">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Código</th>
+                  <th>Borg</th>
+                  <th>Band</th>
+                  <th>Tiempo (Min)</th>
+                  <th>Distancia (Km)</th>
+                  <th>FC Media</th>
+                  <th>FC Máx</th>
+                  <th>Pasos</th>
+                </tr>
+              </thead>
+              <tbody id="historyTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
     </main>
 
     <footer class="club-footer">
@@ -392,6 +495,7 @@
     </footer>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

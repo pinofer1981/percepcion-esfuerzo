@@ -45,7 +45,9 @@ const state = {
   deportistasPorEquipo: {},
   nextCodigo: 'PE0001',
   athlete: null,
-  clockTimer: null
+  clockTimer: null,
+  borgChart: null,
+  bandChart: null
 };
 
 // Elementos DOM
@@ -62,6 +64,7 @@ const els = {
 
   rpeCard: document.getElementById('rpeCard'),
   rpeForm: document.getElementById('rpeForm'),
+  btnHistorial: document.getElementById('btnHistorial'),
   btnCambiarDeportista: document.getElementById('btnCambiarDeportista'),
 
   marcaTemporal: document.getElementById('marcaTemporal'),
@@ -87,7 +90,27 @@ const els = {
 
   formError: document.getElementById('formError'),
   formSuccess: document.getElementById('formSuccess'),
-  btnEnviar: document.getElementById('btnEnviar')
+  btnEnviar: document.getElementById('btnEnviar'),
+
+  historyCard: document.getElementById('historyCard'),
+  historyAthleteLabel: document.getElementById('historyAthleteLabel'),
+  btnVolverFormulario: document.getElementById('btnVolverFormulario'),
+  historyFilterForm: document.getElementById('historyFilterForm'),
+  histFrom: document.getElementById('histFrom'),
+  histTo: document.getElementById('histTo'),
+  btnConsultarHistorial: document.getElementById('btnConsultarHistorial'),
+  presetChips: document.querySelectorAll('.preset-chip'),
+  historyError: document.getElementById('historyError'),
+  historyEmpty: document.getElementById('historyEmpty'),
+  historyContent: document.getElementById('historyContent'),
+  kpiSesiones: document.getElementById('kpiSesiones'),
+  kpiBorgAvg: document.getElementById('kpiBorgAvg'),
+  kpiTiempoTotal: document.getElementById('kpiTiempoTotal'),
+  kpiDistanciaTotal: document.getElementById('kpiDistanciaTotal'),
+  borgChartCanvas: document.getElementById('borgChart'),
+  bandChartBox: document.getElementById('bandChartBox'),
+  bandChartCanvas: document.getElementById('bandChart'),
+  historyTableBody: document.getElementById('historyTableBody')
 };
 
 function setButtonLoading(button, isLoading) {
@@ -465,9 +488,235 @@ function handleSwitchAthlete() {
   hideAlert(els.authError);
   hideAlert(els.formError);
   hideAlert(els.formSuccess);
+  hideAlert(els.historyError);
+  els.historyCard.classList.add('hidden');
   els.rpeCard.classList.add('hidden');
   els.authCard.classList.remove('hidden');
   els.loginNuip.focus();
+}
+
+function getDateDaysAgoIso(days) {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function openHistoryView() {
+  if (!state.athlete) return;
+  els.historyAthleteLabel.textContent = `${state.athlete.nombre} · ${state.athlete.equipo} · NUIP ${state.athlete.nuip}`;
+  els.histTo.value = getTodayIsoDate();
+  els.histFrom.value = getDateDaysAgoIso(30);
+
+  els.presetChips.forEach((chip) => {
+    chip.classList.toggle('is-active', chip.dataset.days === '30');
+  });
+
+  els.rpeCard.classList.add('hidden');
+  els.historyCard.classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  fetchAndRenderHistory();
+}
+
+function closeHistoryView() {
+  els.historyCard.classList.add('hidden');
+  els.rpeCard.classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function renderHistoryCharts(records) {
+  if (typeof Chart === 'undefined') return;
+
+  const labels = records.map((r) => r.fecha);
+  const borgValues = records.map((r) => r.borg);
+  const borgColors = borgValues.map((v) => {
+    if (v >= 8) return '#DC2626';
+    if (v >= 5) return '#0284C7';
+    return '#153E7E';
+  });
+
+  if (state.borgChart) {
+    state.borgChart.destroy();
+  }
+
+  state.borgChart = new Chart(els.borgChartCanvas, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Esfuerzo Borg (1–10)',
+          data: borgValues,
+          backgroundColor: borgColors,
+          borderRadius: 6,
+          maxBarThickness: 36
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: {
+          beginAtZero: true,
+          max: 10,
+          ticks: { stepSize: 1 }
+        }
+      },
+      plugins: {
+        legend: { display: false }
+      }
+    }
+  });
+
+  const bandRecords = records.filter((r) => r.seguimientoBand === 'Si');
+  if (state.bandChart) {
+    state.bandChart.destroy();
+    state.bandChart = null;
+  }
+
+  if (bandRecords.length === 0) {
+    els.bandChartBox.classList.add('hidden');
+    return;
+  }
+
+  els.bandChartBox.classList.remove('hidden');
+  state.bandChart = new Chart(els.bandChartCanvas, {
+    type: 'line',
+    data: {
+      labels: bandRecords.map((r) => r.fecha),
+      datasets: [
+        {
+          label: 'Tiempo (Min)',
+          data: bandRecords.map((r) => r.tiempo),
+          borderColor: '#0B2249',
+          backgroundColor: 'rgba(11, 34, 73, 0.12)',
+          tension: 0.3,
+          yAxisID: 'y'
+        },
+        {
+          label: 'Distancia (Km)',
+          data: bandRecords.map((r) => r.distancia),
+          borderColor: '#0284C7',
+          backgroundColor: 'rgba(2, 132, 199, 0.15)',
+          tension: 0.3,
+          yAxisID: 'y1'
+        },
+        {
+          label: 'FC Media (LPM)',
+          data: bandRecords.map((r) => r.rcMedia),
+          borderColor: '#DC2626',
+          backgroundColor: 'rgba(220, 38, 38, 0.12)',
+          tension: 0.3,
+          yAxisID: 'y'
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        y: {
+          type: 'linear',
+          position: 'left',
+          beginAtZero: true,
+          title: { display: true, text: 'Min / LPM' }
+        },
+        y1: {
+          type: 'linear',
+          position: 'right',
+          beginAtZero: true,
+          grid: { drawOnChartArea: false },
+          title: { display: true, text: 'Km' }
+        }
+      }
+    }
+  });
+}
+
+function renderHistoryView(records) {
+  els.historyTableBody.innerHTML = '';
+
+  if (!records || records.length === 0) {
+    els.historyContent.classList.add('hidden');
+    els.historyEmpty.classList.remove('hidden');
+    return;
+  }
+
+  els.historyEmpty.classList.add('hidden');
+  els.historyContent.classList.remove('hidden');
+
+  const sesiones = records.length;
+  const borgAvg = (records.reduce((sum, r) => sum + (r.borg || 0), 0) / sesiones).toFixed(1);
+  const tiempoTotal = records.reduce((sum, r) => sum + (r.tiempo || 0), 0);
+  const distanciaTotal = records.reduce((sum, r) => sum + (r.distancia || 0), 0);
+
+  els.kpiSesiones.textContent = String(sesiones);
+  els.kpiBorgAvg.textContent = `${borgAvg} / 10`;
+  els.kpiTiempoTotal.textContent = tiempoTotal > 0 ? tiempoTotal.toFixed(1) : '—';
+  els.kpiDistanciaTotal.textContent = distanciaTotal > 0 ? distanciaTotal.toFixed(2) : '—';
+
+  renderHistoryCharts(records);
+
+  // Tabla más reciente primero
+  [...records].reverse().forEach((r) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${r.fecha}</td>
+      <td>${r.codigoRpe || '—'}</td>
+      <td><strong>${r.borg}</strong></td>
+      <td>${r.seguimientoBand}</td>
+      <td>${r.tiempo !== null ? r.tiempo.toFixed(2) : '—'}</td>
+      <td>${r.distancia !== null ? r.distancia.toFixed(2) : '—'}</td>
+      <td>${r.rcMedia !== null ? r.rcMedia : '—'}</td>
+      <td>${r.rcMax !== null ? r.rcMax : '—'}</td>
+      <td>${r.pasos !== null ? r.pasos : '—'}</td>
+    `;
+    els.historyTableBody.appendChild(tr);
+  });
+}
+
+async function fetchAndRenderHistory() {
+  if (!state.athlete) return;
+  hideAlert(els.historyError);
+  els.historyEmpty.classList.add('hidden');
+
+  const from = els.histFrom.value;
+  const to = els.histTo.value;
+
+  if (from && to && from > to) {
+    showAlert(els.historyError, 'La fecha inicial no puede ser mayor a la fecha final.');
+    return;
+  }
+
+  setButtonLoading(els.btnConsultarHistorial, true);
+  try {
+    const url = `${API_URL}?action=history&nuip=${encodeURIComponent(state.athlete.nuip)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+    const res = await fetch(url);
+    const data = await res.json();
+
+    if (!data.ok) {
+      if (String(data.error || '').includes('Acción GET no válida')) {
+        showAlert(
+          els.historyError,
+          'Falta actualizar el Google Apps Script con la nueva versión de Code.gs para habilitar el historial.'
+        );
+      } else {
+        showAlert(els.historyError, data.error || 'No se pudo consultar el historial.');
+      }
+      els.historyContent.classList.add('hidden');
+      return;
+    }
+
+    renderHistoryView(data.records || []);
+  } catch (err) {
+    showAlert(els.historyError, 'Error de conexión al consultar el historial.');
+  } finally {
+    setButtonLoading(els.btnConsultarHistorial, false);
+  }
 }
 
 // Solo permitir dígitos en NUIP
@@ -480,6 +729,24 @@ els.seguimientoBand.addEventListener('change', updateBandVisibility);
 els.authForm.addEventListener('submit', handleAuthSubmit);
 els.rpeForm.addEventListener('submit', handleRpeSubmit);
 els.btnCambiarDeportista.addEventListener('click', handleSwitchAthlete);
+els.btnHistorial.addEventListener('click', openHistoryView);
+els.btnVolverFormulario.addEventListener('click', closeHistoryView);
+
+els.historyFilterForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  els.presetChips.forEach((c) => c.classList.remove('is-active'));
+  fetchAndRenderHistory();
+});
+
+els.presetChips.forEach((chip) => {
+  chip.addEventListener('click', () => {
+    const days = chip.dataset.days;
+    els.presetChips.forEach((c) => c.classList.toggle('is-active', c === chip));
+    els.histTo.value = getTodayIsoDate();
+    els.histFrom.value = days === 'all' ? '' : getDateDaysAgoIso(Number(days));
+    fetchAndRenderHistory();
+  });
+});
 
 // Inicialización
 updateBorgDisplay();
