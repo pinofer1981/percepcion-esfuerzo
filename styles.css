@@ -762,6 +762,51 @@ body {
   background: var(--surface-muted);
 }
 
+.post-submit-panel {
+  text-align: center;
+  padding: 32px 20px;
+  background: var(--ice-bg);
+  border: 1.5px solid #BFDBFE;
+  border-radius: var(--radius-md);
+  margin-top: 8px;
+}
+
+.post-submit-panel__icon {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  background: #0F766E;
+  color: #FFFFFF;
+  font-size: 1.75rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 18px rgba(15, 118, 110, 0.28);
+}
+
+.post-submit-panel__title {
+  margin: 0 0 8px;
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: var(--navy-deep);
+}
+
+.post-submit-panel__message {
+  margin: 0 auto 20px;
+  max-width: 520px;
+  font-size: 0.95rem;
+  color: var(--text-muted);
+}
+
+.post-submit-panel__actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .hidden {
   display: none !important;
 }

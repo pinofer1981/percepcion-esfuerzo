@@ -47,14 +47,7 @@
 
       <!-- PASO 1: Autenticación / Ingreso -->
       <section id="authCard" class="card auth-card" aria-labelledby="authTitle">
-        <div class="card__header auth-card__header">
-          <div class="auth-logo-wrap">
-            <img
-              src="assets/logo.png"
-              alt="Logo Corporación Deportiva Área Chica"
-              class="auth-logo"
-            />
-          </div>
+        <div class="card__header">
           <div>
             <span class="step-pill">Paso 1 · Seguridad</span>
             <h2 id="authTitle" class="card__title">Ingreso de Deportista</h2>
@@ -116,7 +109,7 @@
             </p>
           </div>
           <div class="card__header-actions">
-            <button type="button" id="btnHistorial" class="btn btn--secondary">
+            <button type="button" id="btnHistorial" class="btn btn--secondary hidden">
               📊 Historial
             </button>
             <button type="button" id="btnCambiarDeportista" class="btn btn--ghost">
@@ -389,6 +382,18 @@
             </button>
           </div>
         </form>
+
+        <!-- Estado posterior al envío o jornada ya registrada -->
+        <div id="postSubmitPanel" class="post-submit-panel hidden" role="status">
+          <div class="post-submit-panel__icon" aria-hidden="true">✓</div>
+          <h3 id="postSubmitTitle" class="post-submit-panel__title">Guardado Exitosamente</h3>
+          <p id="postSubmitMessage" class="post-submit-panel__message"></p>
+          <div class="post-submit-panel__actions">
+            <button type="button" id="btnVerHistorialPost" class="btn btn--primary">
+              📊 Ver Historial
+            </button>
+          </div>
+        </div>
       </section>
 
       <!-- PASO 3: Historial Estadístico del Deportista -->

@@ -174,6 +174,47 @@ function getInitData() {
   };
 }
 
+function getSlotInfo(date) {
+  const tz = 'America/Bogota';
+  const dateIso = Utilities.formatDate(date, tz, 'yyyy-MM-dd');
+  const hh = parseInt(Utilities.formatDate(date, tz, 'HH'), 10);
+  const mm = parseInt(Utilities.formatDate(date, tz, 'mm'), 10);
+  const totalMinutes = hh * 60 + mm;
+  const isAm = totalMinutes <= 12 * 60; // 00:00 a 12:00
+  return {
+    dateIso: dateIso,
+    slot: isAm ? 'AM' : 'PM',
+    slotLabel: isAm ? '00:00 - 12:00' : '12:01 - 23:59'
+  };
+}
+
+function hasSubmissionInSlot(rpeSheet, nuip, nombre, targetDateIso, targetSlot) {
+  if (!rpeSheet) return false;
+  const lastRow = rpeSheet.getLastRow();
+  if (lastRow < 2) return false;
+
+  const tz = 'America/Bogota';
+  const targetName = String(nombre || '').trim().toLowerCase();
+  const rows = rpeSheet.getRange(2, 1, lastRow - 1, 5).getValues();
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const rowName = String(row[3] || '').trim().toLowerCase();
+    const rowNuip = String(row[4] || '').trim();
+    const sameAthlete = rowNuip === nuip || (targetName && rowName === targetName);
+    if (!sameAthlete) continue;
+
+    const ts = row[0];
+    if (!(ts instanceof Date) || isNaN(ts.getTime())) continue;
+
+    const rowSlot = getSlotInfo(ts);
+    if (rowSlot.dateIso === targetDateIso && rowSlot.slot === targetSlot) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function authenticateAthlete(equipo, nuip) {
   if (!equipo) {
     return { ok: false, error: 'Selecciona un equipo.' };
@@ -202,11 +243,22 @@ function authenticateAthlete(equipo, nuip) {
 
   const rpeSheet = ss.getSheetByName(SHEET_RPEAC);
   const nextCodigo = rpeSheet ? getNextRpeCode(rpeSheet) : 'PE0001';
+  const nowSlot = getSlotInfo(new Date());
+  const alreadySubmittedSlot = hasSubmissionInSlot(
+    rpeSheet,
+    found.nuip,
+    found.nombre,
+    nowSlot.dateIso,
+    nowSlot.slot
+  );
 
   return {
     ok: true,
     deportista: found,
-    nextCodigo: nextCodigo
+    nextCodigo: nextCodigo,
+    alreadySubmittedSlot: alreadySubmittedSlot,
+    currentSlot: nowSlot.slot,
+    slotLabel: nowSlot.slotLabel
   };
 }
 
@@ -243,13 +295,24 @@ function submitRpeRecord(payload) {
       return { ok: false, error: 'No se encontró la hoja RPEAC.' };
     }
 
+    const now = new Date();
+    const nowSlot = getSlotInfo(now);
+    if (hasSubmissionInSlot(rpeSheet, athlete.nuip, athlete.nombre, nowSlot.dateIso, nowSlot.slot)) {
+      return {
+        ok: false,
+        alreadySubmitted: true,
+        currentSlot: nowSlot.slot,
+        slotLabel: nowSlot.slotLabel,
+        error: `Ya registraste un formulario en esta jornada (${nowSlot.slotLabel}).`
+      };
+    }
+
     const borg = parseInt(payload.borg, 10);
     if (isNaN(borg) || borg < 1 || borg > 10) {
       return { ok: false, error: 'El esfuerzo de la sesión (Borg) debe estar entre 1 y 10.' };
     }
 
     const seguimientoBand = payload.seguimientoBand ? 'Si' : 'No';
-    const now = new Date();
     const fechaEntrenamiento = parseLocalDate(String(payload.fechaEntrenamiento || ''));
 
     // Encontrar la primera fila realmente vacía en la columna A (para no escribir debajo de filas vacías con formato)

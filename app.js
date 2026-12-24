@@ -92,6 +92,11 @@ const els = {
   formSuccess: document.getElementById('formSuccess'),
   btnEnviar: document.getElementById('btnEnviar'),
 
+  postSubmitPanel: document.getElementById('postSubmitPanel'),
+  postSubmitTitle: document.getElementById('postSubmitTitle'),
+  postSubmitMessage: document.getElementById('postSubmitMessage'),
+  btnVerHistorialPost: document.getElementById('btnVerHistorialPost'),
+
   historyCard: document.getElementById('historyCard'),
   historyAthleteLabel: document.getElementById('historyAthleteLabel'),
   btnVolverFormulario: document.getElementById('btnVolverFormulario'),
@@ -274,13 +279,80 @@ async function loadInitialData() {
   }
 }
 
-function enterFormWithAthlete(athlete, nextCodigo) {
+function getCurrentSlotInfo() {
+  const now = new Date();
+  const dateIso = getTodayIsoDate();
+  const totalMinutes = now.getHours() * 60 + now.getMinutes();
+  const isAm = totalMinutes <= 12 * 60;
+  return {
+    dateIso,
+    slot: isAm ? 'AM' : 'PM',
+    slotLabel: isAm ? '00:00 - 12:00' : '12:01 - 23:59'
+  };
+}
+
+function getSlotStorageKey(nuip, slotInfo) {
+  return `rpe_submitted_${nuip}_${slotInfo.dateIso}_${slotInfo.slot}`;
+}
+
+function hasLocalSlotSubmission(nuip) {
+  try {
+    const info = getCurrentSlotInfo();
+    return localStorage.getItem(getSlotStorageKey(nuip, info)) === '1';
+  } catch (e) {
+    return false;
+  }
+}
+
+function markLocalSlotSubmission(nuip) {
+  try {
+    const info = getCurrentSlotInfo();
+    localStorage.setItem(getSlotStorageKey(nuip, info), '1');
+  } catch (e) {
+    // ignore storage errors
+  }
+}
+
+function showPostSubmitState(title, message) {
+  stopTimestampClock();
+  els.rpeForm.classList.add('hidden');
+  els.btnHistorial.classList.remove('hidden');
+  els.postSubmitTitle.textContent = title;
+  els.postSubmitMessage.textContent = message;
+  els.postSubmitPanel.classList.remove('hidden');
+}
+
+function enterFormWithAthlete(athlete, nextCodigo, slotInfo = {}) {
   state.athlete = athlete;
   state.nextCodigo = nextCodigo || state.nextCodigo;
 
   if (athlete.equipo && !state.equipos.includes(athlete.equipo)) {
     state.equipos = [...state.equipos, athlete.equipo];
   }
+
+  const localSlot = getCurrentSlotInfo();
+  const slotLabel = slotInfo.slotLabel || localSlot.slotLabel;
+  const alreadySubmitted = Boolean(slotInfo.alreadySubmittedSlot) || hasLocalSlotSubmission(athlete.nuip);
+
+  hideAlert(els.formError);
+  hideAlert(els.formSuccess);
+
+  els.authCard.classList.add('hidden');
+  els.rpeCard.classList.remove('hidden');
+
+  if (alreadySubmitted) {
+    showPostSubmitState(
+      'Registro de jornada completado',
+      `${athlete.nombre}, ya registraste tu formulario en la jornada actual (${slotLabel}). Solo se permite 1 registro de 00:00 a 12:00 y 1 registro de 12:01 a 23:59 el mismo día.`
+    );
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
+
+  // Mostrar formulario y ocultar botón Historial hasta que envíe
+  els.postSubmitPanel.classList.add('hidden');
+  els.btnHistorial.classList.add('hidden');
+  els.rpeForm.classList.remove('hidden');
 
   els.codigoRpe.value = state.nextCodigo;
   populateEquipoSelect(els.equipo, state.equipos, athlete.equipo);
@@ -295,12 +367,7 @@ function enterFormWithAthlete(athlete, nextCodigo) {
   els.seguimientoBand.checked = false;
   updateBandVisibility();
 
-  hideAlert(els.formError);
-  hideAlert(els.formSuccess);
   startTimestampClock();
-
-  els.authCard.classList.add('hidden');
-  els.rpeCard.classList.remove('hidden');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -347,7 +414,10 @@ async function handleAuthSubmit(e) {
       return;
     }
 
-    enterFormWithAthlete(data.deportista, data.nextCodigo);
+    enterFormWithAthlete(data.deportista, data.nextCodigo, {
+      alreadySubmittedSlot: data.alreadySubmittedSlot,
+      slotLabel: data.slotLabel
+    });
   } catch (err) {
     showAlert(els.authError, 'Error de red al validar el ingreso. Intenta nuevamente.');
   } finally {
@@ -454,26 +524,24 @@ async function handleRpeSubmit(e) {
     const data = await res.json();
 
     if (!data.ok) {
+      if (data.alreadySubmitted) {
+        markLocalSlotSubmission(state.athlete.nuip);
+        showPostSubmitState(
+          'Registro de jornada completado',
+          data.error || 'Ya registraste un formulario en esta jornada.'
+        );
+        return;
+      }
       showAlert(els.formError, data.error || 'No se pudo guardar el registro.');
       return;
     }
 
-    showAlert(
-      els.formSuccess,
-      `Registro guardado exitosamente con el código ${data.codigoRpe} para ${state.athlete.nombre}.`
+    markLocalSlotSubmission(state.athlete.nuip);
+    const slotInfo = getCurrentSlotInfo();
+    showPostSubmitState(
+      'Guardado Exitosamente',
+      `Tu registro (${data.codigoRpe}) para ${state.athlete.nombre} fue guardado en la jornada ${slotInfo.slotLabel}.`
     );
-
-    // Actualizar siguiente código consecutivo en pantalla
-    const match = String(data.codigoRpe || '').match(/^PE(\d+)$/);
-    if (match) {
-      const next = parseInt(match[1], 10) + 1;
-      state.nextCodigo = 'PE' + String(next).padStart(4, '0');
-      els.codigoRpe.value = state.nextCodigo;
-    }
-
-    // Limpiar métricas Band para evitar envíos duplicados accidentales
-    els.seguimientoBand.checked = false;
-    updateBandVisibility();
   } catch (err) {
     showAlert(els.formError, 'Error de conexión al enviar el formulario. Intenta de nuevo.');
   } finally {
@@ -730,6 +798,7 @@ els.authForm.addEventListener('submit', handleAuthSubmit);
 els.rpeForm.addEventListener('submit', handleRpeSubmit);
 els.btnCambiarDeportista.addEventListener('click', handleSwitchAthlete);
 els.btnHistorial.addEventListener('click', openHistoryView);
+els.btnVerHistorialPost.addEventListener('click', openHistoryView);
 els.btnVolverFormulario.addEventListener('click', closeHistoryView);
 
 els.historyFilterForm.addEventListener('submit', (e) => {
