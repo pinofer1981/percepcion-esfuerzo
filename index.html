@@ -47,7 +47,14 @@
 
       <!-- PASO 1: Autenticación / Ingreso -->
       <section id="authCard" class="card auth-card" aria-labelledby="authTitle">
-        <div class="card__header">
+        <div class="card__header auth-card__header">
+          <div class="auth-logo-wrap">
+            <img
+              src="assets/logo.png"
+              alt="Logo Corporación Deportiva Área Chica"
+              class="auth-logo"
+            />
+          </div>
           <div>
             <span class="step-pill">Paso 1 · Seguridad</span>
             <h2 id="authTitle" class="card__title">Ingreso de Deportista</h2>
@@ -225,18 +232,16 @@
               </div>
             </div>
 
-            <!-- 8. Seguimiento Band (Switch SI / NO) -->
+            <!-- 8. Seguimiento Band (Solo Switch) -->
             <div class="field field--switch">
               <span class="field__label">Seguimiento Band</span>
               <div class="switch-card">
-                <label class="switch" for="seguimientoBand">
+                <label class="switch" for="seguimientoBand" aria-label="Seguimiento Band">
                   <input type="checkbox" id="seguimientoBand" name="seguimientoBand" />
                   <span class="switch__track">
                     <span class="switch__thumb"></span>
                   </span>
-                  <span id="switchStateText" class="switch__text">NO (Apagado)</span>
                 </label>
-                <span class="field__hint">Activa si usaste banda deportiva</span>
               </div>
             </div>
           </div>

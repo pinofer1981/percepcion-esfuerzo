@@ -5,7 +5,7 @@
  * INSTRUCCIÓN:
  * Pega aquí la URL de tu Google Apps Script publicado como Aplicación Web (/exec):
  */
-const DEFAULT_API_URL = '';
+const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbwbRLDgD-FR5DRSyp0z8263eL1q0-zTbmtpUhikRLu2bGX1t4DeFsGMepGRyKZ3D-V-/exec';
 
 const params = new URLSearchParams(window.location.search);
 const API_URL = (params.get('api') || DEFAULT_API_URL).trim();
@@ -75,7 +75,6 @@ const els = {
   borgBadge: document.getElementById('borgBadge'),
 
   seguimientoBand: document.getElementById('seguimientoBand'),
-  switchStateText: document.getElementById('switchStateText'),
   bandFieldsSection: document.getElementById('bandFieldsSection'),
 
   tiempoEntrenamiento: document.getElementById('tiempoEntrenamiento'),
@@ -187,7 +186,7 @@ function updateBorgDisplay() {
 
 function updateBandVisibility() {
   const isOn = els.seguimientoBand.checked;
-  els.switchStateText.textContent = isOn ? 'SI (Encendido)' : 'NO (Apagado)';
+  els.seguimientoBand.setAttribute('aria-checked', String(isOn));
   els.bandFieldsSection.classList.toggle('hidden', !isOn);
   els.bandFieldsSection.setAttribute('aria-hidden', String(!isOn));
 
